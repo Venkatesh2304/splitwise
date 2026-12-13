@@ -18,6 +18,7 @@ function storedItems(expense) {
       name: item.name || '',
       price: String(item.price ?? ''),
       assigned: item.assigned_member_ids || [],
+      shares: item.shares || {},
     }));
   } catch {
     return null;
@@ -39,6 +40,7 @@ export default function AddExpenseModal({ isOpen, onClose, groups, activeGroup, 
 
   const [selectedGroupId, setSelectedGroupId] = useState('');
   const [description, setDescription] = useState('');
+  const [splitNote, setSplitNote] = useState('');
   const [amount, setAmount] = useState('');
   const [category, setCategory] = useState('FOOD');
   const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
@@ -116,6 +118,7 @@ export default function AddExpenseModal({ isOpen, onClose, groups, activeGroup, 
   useEffect(() => {
     if (!isOpen) return;
     setError(null);
+    setSplitNote(editingExpense?.split_note || '');
     if (!editingExpense) {
       setDescription('');
       setAmount('');
@@ -312,6 +315,7 @@ export default function AddExpenseModal({ isOpen, onClose, groups, activeGroup, 
       const expenseData = {
         group_id: currentGroup.id,
         description: description.trim(),
+        split_note: splitNote,
         amount: totalAmountNum,
         category,
         split_type: splitType,
@@ -325,6 +329,7 @@ export default function AddExpenseModal({ isOpen, onClose, groups, activeGroup, 
           name: item.name.trim() || 'Item',
           price: parseFloat(item.price) || 0,
           assigned_member_ids: item.assigned,
+          shares: item.shares || {},
         }));
       }
 
@@ -421,6 +426,13 @@ export default function AddExpenseModal({ isOpen, onClose, groups, activeGroup, 
                   style={isItems ? { opacity: 0.7, cursor: 'not-allowed' } : undefined}
                 />
               </div>
+            </div>
+
+            <div className="form-group">
+              <label className="form-label" htmlFor="expense-split-note">Note (optional)</label>
+              <textarea id="expense-split-note" className="form-input" rows={3}
+                placeholder="Add a note for this split" value={splitNote}
+                onChange={e => setSplitNote(e.target.value)} />
             </div>
 
             {/* Category, Date & Paid By */}

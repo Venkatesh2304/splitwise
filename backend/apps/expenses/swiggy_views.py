@@ -926,7 +926,8 @@ def swiggy_split_order(request):
             bill_split_data=request.data.get("bill_split", {}),
             description=request.data.get("description"),
             placed_at=request.data.get("placed_at"),
-            actor_id=request.data.get("actor_id")
+            actor_id=request.data.get("actor_id"),
+            split_note=request.data.get("split_note"),
         )
         return Response(res, status=status.HTTP_201_CREATED)
     except Exception as e:

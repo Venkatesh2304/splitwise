@@ -6,6 +6,7 @@ from apps.expenses.models import Expense
 from apps.expenses.itemized import (
     assigned_ids as resolve_assigned_ids,
     extract_expense_items,
+    item_shares,
     get_expense_source_info,
     ALL, PERSONAL, SPECIFIC
 )
@@ -170,8 +171,10 @@ def build_grocery_summary(group=None, user_id=None, month=None):
                         assigned_ids = fallback_members
 
                     if target_uid in assigned_ids:
-                        user_share = price / len(assigned_ids)
-                        user_qty = round(qty / len(assigned_ids), 2)
+                        weights = item_shares(it, assigned_ids)
+                        fraction = weights[target_uid] / sum(weights.values())
+                        user_share = price * fraction
+                        user_qty = round(qty * fraction, 2)
                         
                         itemized_spend += user_share
                         total_spend += user_share

@@ -1,4 +1,5 @@
 import React from 'react';
+import ItemShareControls, { itemUnits } from './ItemShareControls';
 import { Plus, X } from 'lucide-react';
 
 const round2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
@@ -9,6 +10,7 @@ export const blankItem = (memberIds) => ({
   name: '',
   price: '',
   assigned: [...memberIds],
+  shares: Object.fromEntries(memberIds.map(id => [id, 1])),
 });
 
 /** Mirrors split_items() on the server, for the live preview only — the server
@@ -21,8 +23,9 @@ export function previewShares(total, items, memberIds, remainderTo) {
     const price = parseFloat(item.price) || 0;
     itemsTotal += price;
     const targets = item.assigned.length ? item.assigned : memberIds;
+    const units = targets.reduce((sum, id) => sum + itemUnits(item.shares, id), 0);
     targets.forEach((id) => {
-      if (id in subtotals) subtotals[id] += price / targets.length;
+      if (id in subtotals) subtotals[id] += price * itemUnits(item.shares, id) / units;
     });
   });
 
@@ -65,7 +68,7 @@ export default function ItemsEditor({ members, items, onItemsChange, charges, on
       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
         {items.map((item, index) => {
           const price = parseFloat(item.price) || 0;
-          const each = item.assigned.length ? price / item.assigned.length : 0;
+          const units = item.assigned.reduce((sum, id) => sum + itemUnits(item.shares, id), 0);
           return (
             <div
               key={item.key}
@@ -130,9 +133,12 @@ export default function ItemsEditor({ members, items, onItemsChange, charges, on
                 <span style={{ fontSize: '0.7rem', color: 'var(--text-dim)', marginLeft: 'auto' }}>
                   {item.assigned.length === 0
                     ? 'nobody yet'
-                    : `${currency}${each.toFixed(2)} each`}
+                    : `${currency}${(price / units).toFixed(2)} per share`}
                 </span>
               </div>
+              <ItemShareControls members={members.filter(m => item.assigned.includes(m.id))}
+                shares={item.shares} itemName={item.name || 'item'}
+                onChange={shares => update(index, { shares })} />
             </div>
           );
         })}

@@ -34,7 +34,7 @@ function matchesSearch(item, query, members) {
   if (item.kind === 'settlement') {
     haystack.push(item.payer?.name, item.payee?.name, item.notes, 'settle up payment');
   } else {
-    haystack.push(item.description, CATEGORY_LABELS[item.category] || item.category);
+    haystack.push(item.description, item.split_note, CATEGORY_LABELS[item.category] || item.category);
     if (typeof item.notes === 'string') {
       haystack.push(item.notes);
     }
@@ -1115,6 +1115,12 @@ export default function GroupDetailView({
                     {getCleanTitle(selectedExpenseDetails.description)}
                   </div>
                   
+                  {selectedExpenseDetails.split_note && (
+                    <div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', margin: '0.65rem 0', color: 'var(--text-muted)' }}>
+                      <strong>Note: </strong>{selectedExpenseDetails.split_note}
+                    </div>
+                  )}
+
                   {/* Order / Itemized Date badge display */}
                   {(() => {
                     const source = getExpenseSource(selectedExpenseDetails);

@@ -164,13 +164,15 @@ export function calculateItemBreakdown(exp, members = [], myUserId = null) {
 
     let assigned = [];
     if (mode === 'ALL') {
-      assigned = fallbackIds;
+      assigned = item.shares && listedIds.length > 0 ? listedIds : fallbackIds;
     } else if (mode === 'PERSONAL') {
       assigned = listedIds.length > 0 ? [listedIds[0]] : (personalFallbackId ? [personalFallbackId] : fallbackIds);
     } else {
       assigned = listedIds.length > 0 ? listedIds : fallbackIds;
     }
 
+    const unitsOf = id => item.shares?.[id] ?? 1;
+    const totalUnits = assigned.reduce((sum, id) => sum + unitsOf(id), 0);
     let isAssignedToMe = false;
     let myProductShare = 0;
 
@@ -179,7 +181,7 @@ export function calculateItemBreakdown(exp, members = [], myUserId = null) {
       myProductShare = (myOwed / expAmount) * prodValue;
     } else {
       isAssignedToMe = myUserId ? assigned.map(Number).includes(Number(myUserId)) : false;
-      myProductShare = (isAssignedToMe && assigned.length > 0) ? (prodValue / assigned.length) : 0;
+      myProductShare = (isAssignedToMe && assigned.length > 0) ? (prodValue * unitsOf(myUserId) / totalUnits) : 0;
     }
     mySubtotalProducts += myProductShare;
 
@@ -209,9 +211,8 @@ export function calculateItemBreakdown(exp, members = [], myUserId = null) {
         }
       });
     } else {
-      const share = assigned.length > 0 ? prodValue / assigned.length : 0;
       assigned.forEach(id => {
-        assignedShares[id] = share;
+        assignedShares[id] = prodValue * unitsOf(id) / totalUnits;
       });
     }
 
