@@ -11,6 +11,7 @@ This is the single implementation: both a Blinkit/Swiggy order split
 (`ExpenseSerializer`) come through here, so they can't drift apart.
 """
 
+import math
 import json
 import re
 
@@ -26,10 +27,31 @@ def assigned_ids(item, member_ids, personal_fallback):
     listed = [uid for uid in (item.get('assigned_member_ids') or []) if uid in member_ids]
 
     if mode == ALL:
-        return list(member_ids)
+        # New weighted records retain the selected group membership snapshot.
+        return listed if item.get('shares') and listed else list(member_ids)
     if mode == PERSONAL:
         return [listed[0]] if listed else [personal_fallback]
     return listed or list(member_ids)
+
+
+def item_shares(item, targets):
+    """Missing weights preserve legacy equal splits."""
+    raw = item.get('shares', {})
+    if not isinstance(raw, dict):
+        raise ValueError("Item shares must be a map of person IDs to share counts.")
+    weights = {}
+    for uid in targets:
+        value = raw.get(str(uid), raw.get(uid, 1))
+        try:
+            weight = float(value)
+        except (TypeError, ValueError, OverflowError):
+            raise ValueError("Item shares must be positive whole numbers.")
+        if isinstance(value, bool) or not math.isfinite(weight) or weight < 1 or not weight.is_integer():
+            raise ValueError("Item shares must be positive whole numbers.")
+        weights[uid] = weight
+    if not math.isfinite(sum(weights.values())):
+        raise ValueError("Item share total is too large.")
+    return weights
 
 
 def split_items(total_amount, items, member_ids, remainder_to):
@@ -46,10 +68,11 @@ def split_items(total_amount, items, member_ids, remainder_to):
         targets = assigned_ids(item, member_ids, remainder_to)
         if not targets:
             continue
-        share = price / len(targets)
+        weights = item_shares(item, targets)
+        total_units = sum(weights.values())
         for uid in targets:
             if uid in subtotals:
-                subtotals[uid] += share
+                subtotals[uid] += price * (weights[uid] / total_units)
 
     subtotal_sum = sum(subtotals.values())
 

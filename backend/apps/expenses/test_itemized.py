@@ -145,3 +145,63 @@ class ItemisedExpenseTests(APITestCase):
         self.assertEqual(lines[self.akash.id], "₹1,000 · Rahul paid · your share ₹125")
         self.assertEqual(lines[self.anish.id], "₹1,000 · Rahul paid · your share ₹750")
         self.assertNotIn(self.rahul.id, lines)  # he entered it
+
+    def test_weighted_items_tax_notes_and_edit_round_trip(self):
+        items = [{"name": "Milk", "price": 300, "assigned_member_ids": self.everyone,
+                  "shares": {str(self.akash.id): 2}}]
+        payload = dict(self.bill(items=items, amount=360), split_note="Dinner\nBring receipts <3")
+        res = self.client.post("/api/expenses/", payload, format="json")
+        self.assertEqual(res.status_code, 201, res.data)
+        eid = res.data["id"]
+        self.assertEqual(self.shares_of(eid), {
+            self.akash.id: 180, self.rahul.id: 90, self.anish.id: 90})
+        self.assertEqual(res.data["split_note"], payload["split_note"])
+        saved = json.loads(res.data["notes"])["items"]
+        self.assertEqual(saved[0]["shares"][str(self.akash.id)], 2)
+        self.assertEqual(saved[0]["shares"][str(self.rahul.id)], 1)
+        payload["items"] = saved
+        edited = self.client.put(f"/api/expenses/{eid}/", payload, format="json")
+        self.assertEqual(edited.status_code, 200, edited.data)
+        self.assertEqual(edited.data["split_note"], payload["split_note"])
+        self.assertEqual(self.shares_of(eid)[self.akash.id], 180)
+        from apps.expenses.grocery_summary import build_grocery_summary
+        summary = build_grocery_summary(group=self.group, user_id=self.akash.id)
+        milk = next(c for c in summary["categories"] if c["name"] == "Dairy, Breakfast & Batters")
+        self.assertEqual(milk["spend"], 150)
+
+        payload.update(split_type="EQUAL", shares=[{"user_id": uid} for uid in self.everyone])
+        payload.pop("items")
+        edited = self.client.put(f"/api/expenses/{eid}/", payload, format="json")
+        self.assertEqual(edited.status_code, 200, edited.data)
+        self.assertEqual(edited.data["split_note"], payload["split_note"])
+        payload["split_note"] = ""
+        edited = self.client.put(f"/api/expenses/{eid}/", payload, format="json")
+        self.assertEqual(edited.data["split_note"], "")
+
+    def test_invalid_item_weights_are_rejected(self):
+        for value in [0, -1, 1.5, "NaN", "Infinity", "no", None, True]:
+            with self.subTest(value=value):
+                items = [{"name": "Milk", "price": 300, "assigned_member_ids": self.everyone,
+                          "shares": {str(self.akash.id): value}}]
+                res = self.client.post("/api/expenses/", self.bill(items=items), format="json")
+                self.assertEqual(res.status_code, 400, res.data)
+        self.assertEqual(Expense.objects.count(), 0)
+
+    def test_grocery_weighted_resplit_preserves_note_and_rejects_bad_weights(self):
+        from apps.expenses.grocery_engine.split_engine import existing_split_for
+        args = dict(platform_name="Blinkit", group_id=self.group.id, buyer_id=self.rahul.id,
+                    order_id="weighted", total_amount=360, split_mode="ITEMIZED",
+                    item_splits_data=[{"name": "Milk", "price": 300, "split_type": "ALL",
+                                      "assigned_member_ids": self.everyone,
+                                      "shares": {str(self.akash.id): 2}}])
+        result = GrocerySplitEngine.process_split(**args, split_note="Keep this note")
+        self.assertEqual(self.shares_of(result["expense_id"])[self.akash.id], 180)
+        restored = existing_split_for("weighted", "Blinkit")
+        self.assertEqual(restored["split_note"], "Keep this note")
+        self.assertEqual(restored["notes_items"][0]["shares"][str(self.akash.id)], 2)
+        result = GrocerySplitEngine.process_split(**args)
+        self.assertEqual(Expense.objects.get(pk=result["expense_id"]).split_note, "Keep this note")
+        args["item_splits_data"][0]["shares"] = {str(self.akash.id): -1}
+        with self.assertRaises(ValueError):
+            GrocerySplitEngine.process_split(**args)
+        self.assertTrue(Expense.objects.filter(pk=result["expense_id"]).exists())

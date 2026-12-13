@@ -6,7 +6,7 @@ from apps.users.serializers import UserProfileSerializer
 from apps.users.models import UserProfile
 from apps.groups.models import Group
 from domain.split_calculator import calculate_splits, SplitType
-from .itemized import ALL, SPECIFIC, split_items
+from .itemized import ALL, SPECIFIC, split_items, item_shares
 
 # A bill typed in line by line, each item charged to the people who had it
 ITEMS = 'ITEMS'
@@ -70,7 +70,7 @@ class ExpenseSerializer(serializers.ModelSerializer):
         model = Expense
         fields = [
             'id', 'group_id', 'description', 'amount', 'category', 
-            'split_type', 'created_by', 'created_by_id', 'notes', 'date', 'created_at',
+            'split_type', 'created_by', 'created_by_id', 'notes', 'split_note', 'date', 'created_at',
             'updated_by', 'updated_at', 'payers', 'shares', 'items'
         ]
         read_only_fields = ['updated_at']
@@ -105,12 +105,18 @@ class ExpenseSerializer(serializers.ModelSerializer):
             if not assigned:
                 raise serializers.ValidationError(f"“{name}” isn't assigned to anyone — tap at least one person.")
 
+            assigned = list(dict.fromkeys(assigned))
+            try:
+                weights = item_shares(raw, assigned)
+            except ValueError as exc:
+                raise serializers.ValidationError(str(exc))
             items_total += price
             normalised.append({
                 "name": name,
                 "price": price,
                 "split_type": ALL if set(assigned) == set(member_ids) else SPECIFIC,
                 "assigned_member_ids": assigned,
+                "shares": weights,
                 "assigned_names": [first_names[uid] for uid in assigned],
             })
 

@@ -6,7 +6,7 @@ from django.utils import timezone
 from apps.groups.models import Group
 from apps.users.models import UserProfile
 from apps.expenses.models import Expense, ExpensePayer, ExpenseShare
-from apps.expenses.itemized import split_items
+from apps.expenses.itemized import split_items, item_shares
 from apps.notifications import events
 
 FOOD_KEYWORD_RULES = [
@@ -180,6 +180,7 @@ def existing_split_for(order_id, platform_name=None) -> Optional[Dict[str, Any]]
         "notes_items": items_saved,
         "buyer_id": buyer_id,
         "description": existing_exp.description,
+        "split_note": existing_exp.split_note,
         "bill_split": bill_split_saved
     }
 
@@ -199,12 +200,15 @@ class GrocerySplitEngine:
         bill_split_data: Optional[Dict[str, Any]] = None,
         description: Optional[str] = None,
         placed_at: Optional[str] = None,
-        actor_id: Optional[int] = None
+        actor_id: Optional[int] = None,
+        split_note: Optional[str] = None
     ) -> Dict[str, Any]:
         """
         Executes itemized or bill-level splitting, calculates exact proportional fee distributions,
         and saves the expense to the database.
         """
+        if split_note is not None and not isinstance(split_note, str):
+            raise ValueError("Split note must be text.")
         # 1. Resolve Group
         group = Group.objects.filter(id=group_id).first() if group_id else None
         if not group:
@@ -261,15 +265,19 @@ class GrocerySplitEngine:
                     assigned = bill_assigned_ids
                 else:
                     assigned = it.get("assigned_member_ids")
-                    if not assigned:
+                    if it.get("split_type", "ALL") == "ALL" or not assigned:
                         assigned = default_members
+                    assigned = list(dict.fromkeys(uid for uid in assigned if uid in member_ids))
+                    if it.get("split_type") == "PERSONAL":
+                        assigned = assigned[:1] or [buyer.id]
                 assigned_names = [m.name.split(' ')[0] for m in all_members if m.id in assigned]
                 products_json_list.append({
                     "name": it.get("name"),
                     "price": float(it.get("price", 0.0)),
                     "split_type": it.get("split_type", "ALL") if split_mode == "ITEMIZED" else "ALL",
                     "assigned_member_ids": assigned,
-                    "assigned_names": assigned_names
+                    "assigned_names": assigned_names,
+                    "shares": item_shares(it, assigned) if split_mode == "ITEMIZED" else {},
                 })
 
         # 3. Calculate Itemized vs Bill-Level Splits
@@ -359,7 +367,8 @@ class GrocerySplitEngine:
             category="FOOD",
             split_type="CUSTOM",
             created_by=actor,
-            notes=notes_str
+            notes=notes_str,
+            split_note=split_note if split_note is not None else (previous[0].split_note if previous else ""),
         )
 
         ExpensePayer.objects.create(

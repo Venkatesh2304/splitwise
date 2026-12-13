@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { API_BASE_URL } from '../services/api';
 import { X, Zap, Users, UserCheck, User, CheckCircle2, DollarSign, PieChart } from 'lucide-react';
+import ItemShareControls, { itemUnits } from './ItemShareControls';
 import { deriveOrderTitle } from '../utils/products';
 
 export default function ItemizedSplitModal({
@@ -24,6 +25,7 @@ export default function ItemizedSplitModal({
   }, [isSwiggy, order]);
 
   const [splitMode, setSplitMode] = useState(order?.existing_split?.split_mode || 'BILL_LEVEL'); // 'BILL_LEVEL' | 'ITEMIZED'
+  const [splitNote, setSplitNote] = useState('');
   const [customTitle, setCustomTitle] = useState(order?.existing_split?.description || '');
   const [buyerId, setBuyerId] = useState(order?.existing_split?.buyer_id || (currentUser ? currentUser.id : null));
   
@@ -53,6 +55,7 @@ export default function ItemizedSplitModal({
     if (!order) return;
 
     const existing = order.existing_split;
+    setSplitNote(existing?.split_note || '');
     const existingItems = existing ? existing.notes_items || [] : [];
     const sourceItems = (order.item_details && order.item_details.length > 0)
       ? order.item_details
@@ -118,7 +121,8 @@ export default function ItemizedSplitModal({
           price: parseFloat(item.price) || 0,
           quantity: item.quantity || 1,
           split_type: splitType,
-          assigned_ids: assigned
+          assigned_ids: assigned,
+          shares: item.shares || {},
         };
       });
       setItemsState(initialItems);
@@ -190,7 +194,8 @@ export default function ItemizedSplitModal({
           price: parseFloat(item.price) || 0,
           quantity: item.quantity || 1,
           split_type: splitType,
-          assigned_ids: assigned
+          assigned_ids: assigned,
+          shares: matchingSaved?.shares || {},
         };
       });
       setItemsState(initialItems);
@@ -267,7 +272,8 @@ export default function ItemizedSplitModal({
       name: i.name,
       price: parseFloat(i.price) || 0,
       split_type: i.split_type,
-      assigned_ids: assigned
+      assigned_ids: assigned,
+      shares: i.shares || {},
     };
   });
 
@@ -331,10 +337,10 @@ export default function ItemizedSplitModal({
 
     itemList.forEach(item => {
       const assigned = (item.assigned_ids && item.assigned_ids.length > 0) ? item.assigned_ids : allMemberIds;
-      const share = item.price / max1(assigned.length);
+      const units = assigned.reduce((sum, id) => sum + itemUnits(item.shares, id), 0);
       assigned.forEach(id => {
         if (tempProductSubtotals[id] !== undefined) {
-          tempProductSubtotals[id] += share;
+          tempProductSubtotals[id] += item.price * itemUnits(item.shares, id) / units;
         }
       });
     });
@@ -382,6 +388,7 @@ export default function ItemizedSplitModal({
         order_id: String(order.order_id || ''),
         platform: orderPlatform,
         description: finalDescription,
+        split_note: splitNote,
         placed_at: order.placed_at || '',
         total_amount: totalAmount,
         split_mode: splitMode,
@@ -399,6 +406,7 @@ export default function ItemizedSplitModal({
           price: parseFloat(i.price) || 0,
           split_type: i.split_type,
           assigned_member_ids: i.assigned_ids,
+          shares: i.shares,
           assigned_names: groupMembers.filter(m => i.assigned_ids.includes(m.id)).map(m => m.name.split(' ')[0])
         }))
       };
@@ -767,6 +775,12 @@ export default function ItemizedSplitModal({
                       </span>
                     </div>
 
+                    <ItemShareControls
+                      members={groupMembers.filter(m => itemList[idx].assigned_ids.includes(m.id))}
+                      shares={item.shares} itemName={item.name}
+                      onChange={shares => setItemsState(current => current.map((row, index) =>
+                        index === idx ? { ...row, shares } : row))} />
+
                     {/* Per Item Split Mode Buttons */}
                     <div style={{ display: 'flex', gap: '0.3rem', marginBottom: item.split_type === 'SPECIFIC' ? '0.5rem' : '0' }}>
                       <button
@@ -912,7 +926,14 @@ export default function ItemizedSplitModal({
             </div>
           )}
 
-          {/* Live Calculated Share per Person Summary */}
+          <div className="form-group">
+              <label className="form-label" htmlFor="order-split-note">Note (optional)</label>
+              <textarea id="order-split-note" className="form-input" rows={3}
+                placeholder="Add a note for this split" value={splitNote}
+                onChange={e => setSplitNote(e.target.value)} />
+            </div>
+
+            {/* Live Calculated Share per Person Summary */}
           <div style={{
             padding: '0.75rem',
             backgroundColor: 'rgba(16, 185, 129, 0.08)',

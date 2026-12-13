@@ -20,6 +20,7 @@ class Expense(models.Model):
     split_type = models.CharField(max_length=20, default=SplitType.EQUAL)
     created_by = models.ForeignKey(UserProfile, on_delete=models.SET_NULL, null=True, related_name='created_expenses')
     notes = models.TextField(blank=True, default='')
+    split_note = models.TextField(blank=True, default='')
     date = models.DateField(default=datetime.date.today)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(null=True, blank=True)
